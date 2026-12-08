@@ -2978,3 +2978,94 @@ PC and real install, over the internet.
   The README lists each feature with its test state.
 - QA stays `none`: the checks are lab runs and two-player sessions reported by the author, not an automated
   in-game suite or reports from other players.
+
+## 2026-11-23 to 2026-12-08: hits, orcs and the friend, room codes, v0.2.0 (launches 79–83, sessions with a friend)
+
+The code is in [danudns/shadow-of-mordor-coop](https://github.com/danudns/shadow-of-mordor-coop)
+(v0.2.0). "Lab" = the test copy (two copies on one PC where stated); "session" = owner and one friend,
+each on their own PC and real install.
+
+### Hits (phase 2)
+
+- **Static reading (wrong):** the attack sweep `c73a60` was read as `(target engine object, attacker
+  character, ...)` from its caller `c1c780` (`APPLYDAMAGE`).
+- **Launch 79 (two copies):** the first 60 sweeps were logged. The friend's stealth kill came with the
+  friend's own Talion's engine object first and the orc character second; an orc's attack with the orc
+  first; two orcs carried the same weapon value. **Corrected:** `c73a60(attacker engine object, target
+  character, position, attack record, weapon value, u8, u8, u8)`. No hit had been relayed in that run.
+- **Records:** attack records are 0x30-byte entries of category tables (`+0x28` count, `+0x38`
+  entries sorted by the IDS hash of the name, name at `+0x20`), the same layout `73c1e0` searches.
+- **Session (2026-12-07):** the friend's combo hits on the host's orcs were replayed on the host ("record
+  found by name", deaths on the last hit). A stealth kill replayed with the second Talion (a player) as
+  attacker **started the host's kill camera**; paired kills are no longer replayed (their death still
+  reaches the other side).
+
+### Orcs and the friend (phase 3, step 1)
+
+- Players are perceived through two persistent AI stimuli (`b0cf30`) registered by `bd6f30`
+  (`CPlayerObj` vt+0x310) only if the player state byte `+0xD00` is 2, the player is alive and not
+  AI-invisible (`+0xD10`). The state is set by `bdf250` (constructor: 1; `EnterWorld` `be0e80`: 2).
+- **Launch 79:** the second Talion's state went 1 → 2 and his stimuli 0/0 → 5/6; an orc then attacked
+  him.
+
+### Quitting
+
+- The known exit crash (`exe+D59E56`) comes from the exe's static destructors run by the VS2010 CRT's
+  `doexit` (`exe+F0FDA8`). Skipping them with `ExitProcess(code)` when the second Talion's controller
+  exists: **launch 79, both copies exit 0**, and every session since logged a clean quit.
+
+### Room codes
+
+- **Session failures (2026-12-05/06):** a friend on a new Steam account never joined. That game's log
+  showed four starts, each as a host (no `+connect_lobby`), each asking Steam for a lobby and **never
+  getting the lobby-created callback**. Also found: an invite accepted while the game already hosted
+  its own lobby was dropped without a log line (since v0.1.0; fixed).
+- **Room codes:** a window before the first save read (Play alone / Host / Join). Code = Steam account
+  id (from `HKCU\Software\Valve\Steam\ActiveProcess\ActiveUser`) + 3 check bits, Crockford base32.
+  Joining sends the save request straight to the host over `ISteamNetworking005`; the host accepts the
+  first `P2PSessionRequest_t` (1202). Lab: window, Host, and a join to a code nobody uses (2-minute
+  timeout, own save copy, real save untouched; launches 80–82). Pressing Enter in the first version
+  pressed the default button "Host" (launch 81); fixed. **Session:** joined and played.
+
+### Movement
+
+- **Clips by name:** the partner's climbs and jumps arrived "not seen on this side yet" (a clip could only
+  be replayed from a copy of an action this side had played). The game builds a clip by name for the
+  sheathe in `456930`: `791d90(action, component, name)` (it looks the name up with `7864a0`), then
+  `79f9b0(component, action, 1, 0)`, then releases the reference-counted part at `+0x50`. Session logs
+  show the partner's clips played this way.
+- **All graph inputs:** every changed input of the sender's Talion (about 500, table at
+  `component+0x3258`) is sent; camera and target inputs are not.
+
+### The second Talion's animation state
+
+- **MODECHECK** (both sides, sessions 2026-12-07): the partner's real graph runs in `C600ECE7` and other
+  in-world nodes (`EEC3E3E4`, `BCD588A3`, `2CD134A7`, `E4C5174B`); the second Talion stays in
+  `D1AE0651` (sometimes `63BBC67A`) all session. `E095675B` is the IDS hash of `Teleport`; a real
+  player goes `D1AE0651` → `Teleport` → `C600ECE7` at load (launch 53).
+- Setting `Stealth` / `Daggers` in that node froze his locomotion (crouching; also after stealth kills).
+  Those two switches are no longer copied.
+- **Tried, no effect (session):** teleporting him in place (`3f1050`) and activating the `Teleport` node
+  (`7864a0` + `7933c0`) both returned without error; his node stayed `D1AE0651`.
+
+### Enemies on the friend's screen
+
+- **Range edge:** orcs flickered near the 60 m edge; streamed orcs now stay until 75 m and puppets are
+  removed after 4 s without updates.
+- **Sliding:** puppets stand in idle while placed at the host's positions. Sending the host orcs' clips
+  (played on the puppets by name) did not stop it. **Launch 83** (lab, hook on `7a0940` in both copies):
+  the first copy exited with code 0 at 17 s after reading its save, cause not confirmed (the wrapper did
+  not return the function's value; fixed). **Session:** with the hook only in the joining game, the
+  puppets' movement inputs were set right before their animation update about 277,000 times in 3
+  minutes; their own AI had changed them in about 20% of the frames, and the orcs still slid. So their
+  locomotion follows the AI's path, not these inputs.
+- **Shared world ruled out:** the client objects read their server objects' memory directly (November
+  finding), so the friend's game cannot draw the host's simulation.
+- **Next:** drive the puppets with the AI movement modes. Their names are in a table at `exe+185DFF0`
+  (`Animate`, `AnimateAttackType`, `Fall`, `Follow`, `Goto`, `GotoContinuous`, `UseSmartObject`,
+  `SyncAction`, `Combat`, `CombatMovement`, `Mounted`, `WargCircleTarget`), read by `bb76b0`, a virtual
+  in many movement-state vtables. The function that sets a destination is not found yet.
+
+### Released
+
+- 2026-12-08: v0.2.0 published (75 offline tests pass, negative control 14 of 14). QA stays `none`.

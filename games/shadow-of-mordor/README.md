@@ -4,23 +4,25 @@
 |---|---|
 | Engine | Firebird, Monolith's LithTech-derived engine (the exe's module name is `Firebird_C.exe`) |
 | Versions tested | Steam app 241930, build 7348332, `x64\ShadowOfMordor.exe` 1.0.1951.29, SHA-256 `f5d72578f7e5fcf05e6d15d8bd231f763078620c8545f8464bb186e842279455` |
-| Projects | [danudns/shadow-of-mordor-coop](https://github.com/danudns/shadow-of-mordor-coop) (MIT, [v0.1.0](https://github.com/danudns/shadow-of-mordor-coop/releases/tag/v0.1.0), built here; claim: cranebeaker/coop-anything#418); [JustAddMP/ShadowOfMordor](https://github.com/JustAddMP/ShadowOfMordor) is a placeholder |
-| QA level | none: lab runs (two game copies on one PC) and sessions between the author and one friend over the internet, plus a 70-case offline suite; no automated in-game suite, no reports from other players |
-| Last updated | 2026-11-23 |
+| Projects | [danudns/shadow-of-mordor-coop](https://github.com/danudns/shadow-of-mordor-coop) (MIT, [v0.2.0](https://github.com/danudns/shadow-of-mordor-coop/releases/tag/v0.2.0), built here; claim: cranebeaker/coop-anything#418); [JustAddMP/ShadowOfMordor](https://github.com/JustAddMP/ShadowOfMordor) is a placeholder |
+| QA level | none: lab runs (two game copies on one PC) and sessions between the author and one friend over the internet, plus a 75-case offline suite; no automated in-game suite, no reports from other players |
+| Last updated | 2026-12-08 |
 
 ## Where things stand
 
 Two players can play together over the internet in an early, experimental mod:
-[shadow-of-mordor-coop v0.1.0](https://github.com/danudns/shadow-of-mordor-coop). Each player runs
-their own game; the friend joins through a Steam invite and plays in a copy of the host's save.
+[shadow-of-mordor-coop v0.2.0](https://github.com/danudns/shadow-of-mordor-coop). Each player runs
+their own game. A window at start offers Play alone, Host (shows a room code) or Join (type the
+code); the friend plays in a copy of the host's save. Steam invites also work.
 
 - **Shared:** each player sees the other as a **second Talion**, moving smoothly and animated by the
-  game's own animation system (idle, walk, run, turns, attacks, executions, sword draw and sheathe,
-  stealth). The host's roaming enemies are shown in the friend's world (the friend's game spawns
-  none of its own); when the host kills one, it disappears for the friend.
-- **Not shared yet:** hits that do not kill, orcs reacting to the friend, death falls, captains and
-  Nemesis, missions and progression. The friend's kills counting for the host and joining next to
-  the host are in v0.1.0 but not yet seen working in a session.
+  game's own animation system (idle, walk, run, turns, attacks, executions, sword, climbing and
+  jumps). The host's roaming enemies are shown in the friend's world (the friend's game spawns none
+  of its own). Hits on them are replayed on both sides through the game's own damage code, and in
+  the host's world orcs notice and attack the friend.
+- **Known problems:** the enemies often slide in an idle pose on the friend's screen; the partner's
+  Talion can freeze in an animation; crouching is not shown.
+- **Not shared:** captains and Nemesis, missions and progression.
 
 Raw notes with every run: [NOTES.md](NOTES.md). The mod's
 [how-it-works](https://github.com/danudns/shadow-of-mordor-coop/blob/main/docs/how-it-works.md)
@@ -146,6 +148,31 @@ Everything is one `bink2w64.dll` proxy. It started as a test-copy guard (below);
 - **Session check.** Every 5 s both games compare where they show both Talions and the enemies,
   and log the differences in metres.
 
+**Added in v0.2.0** (2026-12-08):
+
+- **Room codes.** A window before the game reads its save: Play alone / Host (code = the Steam
+  account id plus 3 check bits, Crockford base32, `ABC-1234`) / Join. Joining goes straight to the
+  host over Steam P2P; the host accepts the first player who connects (`P2PSessionRequest_t`). Built
+  because a friend's new Steam account never got answers from Steam's lobby service, so invites
+  never reached its game.
+- **Hits.** The attack sweep `c73a60(attacker engine object, target character, position, attack
+  record, weapon value, ...)` is hooked; each player's hits on shared enemies are replayed through it
+  on the other side. A static reading had attacker and target swapped; one lab run's log showed it.
+  Paired kills (stealth kills, executions, grabs) are not replayed: one started the kill camera on
+  the other screen. Attack records are found by name in the game's category tables.
+- **Orcs notice the friend.** Players are perceived through two AI stimuli registered by
+  `CPlayerObj` vt+0x310 only in player state 2 (in the world); the host sets the second Talion's
+  state and calls it.
+- **Clean quit.** The exit-time static destructors (CRT `doexit`) crashed with the second Talion's
+  controller in place; the hook ends the process with the game's exit code instead.
+- **More movement.** Clips are built by name the way the game builds the sheathe (`791d90` +
+  `79f9b0`), so the partner's climbs and jumps play the first time; all changed animation-graph inputs
+  of the partner's Talion are sent.
+- **Tried and dropped:** a "Teleport" node / in-place teleport for the second Talion (his graph did
+  not move) and setting the enemies' movement inputs right before their animation update (their AI
+  overwrote them 1 frame in 5, and they slid anyway). A truly shared world was ruled out: the engine's
+  client objects read their server objects' memory directly.
+
 **Test-copy guard** (lab only):
 
 - **Isolation.** Refuses to run outside the lab folder, on another exe build or without
@@ -197,8 +224,9 @@ Everything is one `bink2w64.dll` proxy. It started as a test-copy guard (below);
 
 - Offline suite (in the mod repo: `build.bat`, then `build\tests\somguard_tests.exe` with the
   guard, the negative control and the game's original video DLL): runs the mod against fakes of
-  the game's data. Last run for v0.1.0, 2026-11-23: **70 passed, 0 failed, 0 skipped; negative
-  control (protection compiled out) failed 14 of 14 protection cases, as required.** Besides the list below it covers the
+  the game's data. Last run for v0.2.0, 2026-12-08: **75 passed, 0 failed, 0 skipped; negative
+  control (protection compiled out) failed 14 of 14 protection cases, as required.** v0.1.0 had
+  70 (2026-11-23); v0.2.0 adds room codes, the hit relay, input messages and the quit hook. Besides the list below it covers the
   Steam lobby and save transfer, message validation for every message kind, smoothing, ending
   paired moves, the enemy snapshot, type and kill messages, and the read cache.
 - Earlier, at 50 cases (2026-11-21: 50 passed, 0 failed; negative control 14 of 14), it covered:
@@ -250,27 +278,26 @@ Everything is one `bink2w64.dll` proxy. It started as a test-copy guard (below);
 Install and play instructions are in the mod's
 [README](https://github.com/danudns/shadow-of-mordor-coop#install). In short: both players
 extract the [release zip](https://github.com/danudns/shadow-of-mordor-coop/releases) and run
-`Install.cmd`; the host loads their save and invites through the Steam overlay; the friend closes
-the game and accepts the invite. Needs the current Steam build (the mod stays off on any other).
+`Install.cmd`. The host chooses *Host a game* in the window at start, loads into the world and
+sends the room code; the friend starts the game, types the code and presses Enter. Needs the
+current Steam build (the mod stays off on any other).
 
 ## Known issues
 
-- The friend's hits that do not kill are not sent; orcs in the host's world ignore the friend.
-- Orcs the host kills vanish for the friend instead of falling.
-- Enemy puppets on the friend's side move and idle but do not play every walk clip or attack.
+- Enemies often slide in an idle pose on the friend's screen: the copies are placed at the host's
+  positions but their own AI movement has no path, and their animation follows that path.
+- The partner's Talion can freeze in an animation: his animation graph stays in the node a player
+  has before entering the world (`D1AE0651`), while a real player's is in `C600ECE7`.
+- Crouching is not shown on the partner's Talion (the stealth switches froze him in that node).
 - Captains, Nemesis, missions, collectibles and progression are separate for each player.
-- If the host disconnects, the friend's world has no roaming enemies until a normal restart.
-- Quitting the game can crash it (a reference-count assert at exit, `exe+D59E56`, with the second
-  Talion's controller in place). The save is already written by then.
 
 ## Next steps
 
-From the mod's roadmap:
-- **Hits (phase 2):** send the friend's hits to the host and apply them with the game's own damage
-  code; send staggers, knockdowns and deaths back so orcs fall on both screens.
-- **Orcs react to the friend (phase 3):** in the host's world, orcs notice, target and attack the
-  friend's Talion.
-- **Full orc animations**, then **captains and Nemesis**, then **missions and progression**.
-- **Research, one shared world:** feed the friend's client from the host's server through the
-  engine's own client/server message queue instead of syncing two worlds.
-- **Exit crash:** release the second Talion's controller cleanly before the game quits.
+- **Enemies that walk on their own:** give the friend's copies a destination through the game's AI
+  movement modes (`Goto`, `GotoContinuous`, `Follow`; names in a table at `exe+185DFF0`, read by
+  `bb76b0`) instead of placing them every frame. The function that sets a destination is not found
+  yet; the NPC script command `GotoNode` needs an AI node and had no effect on a spawned orc.
+- **A second Talion that has entered the world:** follow the game's own enter-world path for players
+  (`bdf250` state 2, called from `be0e80` in `CGameModeClientHydra::EnterWorld`), not the animation
+  graph; activating the `Teleport` node or teleporting him did not move his graph.
+- Then **captains and Nemesis**, then **missions and progression**.
